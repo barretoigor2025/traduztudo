@@ -1,0 +1,985 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>通訳 • Tradutor JP→PT</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #080b12;
+    --card: #0f1320;
+    --card2: #161c2e;
+    --border: #1e2740;
+    --accent: #10a37f;
+    --accent-glow: rgba(16,163,127,0.25);
+    --red: #e63946;
+    --text: #e4e8f5;
+    --muted: #4a5578;
+    --jp: #f5c518;
+    --pt: #4fc3f7;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bot: env(safe-area-inset-bottom, 0px);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Ambient background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background:
+      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(16,163,127,0.12) 0%, transparent 60%),
+      radial-gradient(ellipse 60% 40% at 100% 100%, rgba(79,195,247,0.06) 0%, transparent 50%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ── LAYOUT ── */
+  #app {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    padding-top: var(--safe-top);
+    padding-bottom: var(--safe-bot);
+    z-index: 1;
+  }
+
+  /* ── HEADER ── */
+  #header {
+    flex-shrink: 0;
+    padding: 14px 18px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+    background: rgba(8,11,18,0.9);
+    backdrop-filter: blur(20px);
+  }
+
+  .hlogo {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .hlogo-icon {
+    width: 32px;
+    height: 32px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    box-shadow: 0 0 16px var(--accent-glow);
+  }
+
+  .hlogo-text {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+  }
+
+  .hlogo-text span {
+    display: block;
+    font-size: 10px;
+    font-weight: 400;
+    color: var(--muted);
+    letter-spacing: 0;
+  }
+
+  .hright {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* Session pill */
+  .sess-pill {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--card2);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 5px 11px;
+  }
+
+  #timer {
+    font-family: 'DM Sans', monospace;
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    color: var(--muted);
+    min-width: 44px;
+  }
+
+  #timer.run { color: var(--ok); }
+
+  /* Status badge */
+  #sbadge {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--card2);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    transition: all 0.3s;
+    color: var(--muted);
+  }
+
+  #sbadge.listening { border-color: var(--ok); color: var(--ok); background: rgba(34,197,94,0.08); }
+  #sbadge.processing { border-color: var(--warn); color: var(--warn); background: rgba(245,158,11,0.08); }
+  #sbadge.restarting { border-color: var(--pt); color: var(--pt); background: rgba(79,195,247,0.08); }
+  #sbadge.error { border-color: var(--err); color: var(--err); }
+
+  .sdot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    flex-shrink: 0;
+  }
+
+  .listening .sdot { animation: blink 1.2s infinite; }
+  .restarting .sdot { animation: blink 0.5s infinite; }
+  @keyframes blink { 0%,100%{opacity:1;} 50%{opacity:.15;} }
+
+  /* ── API SETUP ── */
+  #setup-wrap {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    background: rgba(8,11,18,0.96);
+    backdrop-filter: blur(20px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    padding-top: calc(var(--safe-top) + 24px);
+    padding-bottom: calc(var(--safe-bot) + 24px);
+  }
+
+  #setup-wrap.hidden { display: none; }
+
+  .setup-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 28px 22px;
+    width: 100%;
+    max-width: 420px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .setup-card h2 {
+    font-size: 20px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .setup-card p {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.7;
+  }
+
+  .setup-card a { color: var(--accent); text-decoration: none; }
+
+  .setup-notice {
+    background: rgba(245,158,11,0.08);
+    border: 1px solid rgba(245,158,11,0.25);
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 12px;
+    color: var(--warn);
+    line-height: 1.6;
+  }
+
+  .setup-notice strong { color: #fbbf24; }
+
+  .field-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  .field-input {
+    width: 100%;
+    background: var(--card2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+    color: var(--text);
+    font-family: monospace;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.2s;
+    -webkit-appearance: none;
+  }
+
+  .field-input:focus { border-color: var(--accent); }
+
+  .btn-big {
+    width: 100%;
+    padding: 16px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 14px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s;
+    box-shadow: 0 4px 20px var(--accent-glow);
+  }
+
+  .btn-big:active { transform: scale(0.97); }
+
+  /* ── TABS ── */
+  #tabs {
+    flex-shrink: 0;
+    display: flex;
+    padding: 10px 16px;
+    gap: 8px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tab {
+    flex: 1;
+    padding: 9px 0;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.2s;
+    text-align: center;
+  }
+
+  .tab.active-jp { border-color: var(--jp); color: var(--jp); background: rgba(245,197,24,0.07); }
+  .tab.active-pt { border-color: var(--pt); color: var(--pt); background: rgba(79,195,247,0.07); }
+
+  /* ── TRANSCRIPT ── */
+  #transcript {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    -webkit-overflow-scrolling: touch;
+    scroll-behavior: smooth;
+  }
+
+  #transcript::-webkit-scrollbar { display: none; }
+
+  .empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--muted);
+    font-size: 13px;
+    text-align: center;
+    padding: 40px 20px;
+    min-height: 200px;
+  }
+
+  .empty-state .e-icon { font-size: 36px; opacity: 0.3; }
+
+  /* Entry cards */
+  .entry-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    animation: slideUp 0.28s ease;
+  }
+
+  @keyframes slideUp {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .entry-card.jp-card { border-left: 3px solid rgba(245,197,24,0.5); }
+  .entry-card.pt-card { border-left: 3px solid rgba(79,195,247,0.5); }
+
+  .entry-meta {
+    font-size: 9px;
+    color: var(--muted);
+    font-family: monospace;
+    letter-spacing: 0.5px;
+  }
+
+  .entry-text {
+    font-size: 15px;
+    line-height: 1.65;
+  }
+
+  .entry-text.jp {
+    font-family: 'Noto Sans JP', sans-serif;
+    color: var(--jp);
+    font-size: 14px;
+  }
+
+  .entry-text.pt { color: var(--pt); }
+
+  /* Interim preview */
+  #interim-card {
+    background: rgba(255,255,255,0.02);
+    border: 1px dashed var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-family: 'Noto Sans JP', sans-serif;
+    font-size: 13px;
+    color: var(--muted);
+    font-style: italic;
+    animation: breathe 2s infinite;
+    display: none;
+  }
+
+  @keyframes breathe { 0%,100%{opacity:.5;} 50%{opacity:1;} }
+
+  /* Translating indicator */
+  .translating-card {
+    background: var(--card);
+    border: 1px solid rgba(245,158,11,0.2);
+    border-radius: 14px;
+    border-left: 3px solid rgba(245,158,11,0.4);
+    padding: 13px 15px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--warn);
+    font-size: 13px;
+    animation: slideUp 0.2s ease;
+  }
+
+  .dots { display: flex; gap: 4px; }
+  .dots span {
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    background: var(--warn);
+    animation: bounce 1.1s infinite;
+  }
+  .dots span:nth-child(2) { animation-delay: .2s; }
+  .dots span:nth-child(3) { animation-delay: .4s; }
+  @keyframes bounce { 0%,80%,100%{transform:translateY(0);} 40%{transform:translateY(-5px);} }
+
+  /* ── MIC ZONE ── */
+  #mic-zone {
+    flex-shrink: 0;
+    padding: 12px 16px;
+    padding-bottom: max(12px, var(--safe-bot));
+    background: rgba(8,11,18,0.95);
+    backdrop-filter: blur(20px);
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* Settings row */
+  .settings-row {
+    display: flex;
+    gap: 7px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+  }
+
+  .settings-row::-webkit-scrollbar { display: none; }
+
+  .sel-chip {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--card2);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 6px 12px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .sel-chip label {
+    font-size: 10px;
+    color: var(--muted);
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+
+  .sel-chip select {
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+    outline: none;
+    cursor: pointer;
+    max-width: 110px;
+  }
+
+  .sel-chip select option { background: #161c2e; }
+
+  /* Main mic button row */
+  .mic-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  #micBtn {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    background: var(--card2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all 0.25s;
+    outline: none;
+    -webkit-appearance: none;
+  }
+
+  #micBtn:active { transform: scale(0.93); }
+
+  #micBtn.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 0 var(--accent-glow);
+    animation: micpulse 2s infinite;
+  }
+
+  @keyframes micpulse {
+    0% { box-shadow: 0 0 0 0 var(--accent-glow); }
+    70% { box-shadow: 0 0 0 22px rgba(16,163,127,0); }
+    100% { box-shadow: 0 0 0 0 rgba(16,163,127,0); }
+  }
+
+  #micBtn svg { width: 30px; height: 30px; }
+
+  .mic-info { flex: 1; }
+
+  #mic-label {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  #mic-sub {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  #mic-sub.blue { color: var(--pt); }
+
+  .clear-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--card2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 18px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: all 0.2s;
+  }
+
+  .clear-btn:active { transform: scale(0.92); }
+
+  /* LOG */
+  #logbar {
+    padding: 0 16px 6px;
+    font-size: 10px;
+    font-family: monospace;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  #logbar .tag { color: var(--accent); }
+  #logMsg { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+
+<!-- API SETUP OVERLAY -->
+<div id="setup-wrap">
+  <div class="setup-card">
+    <h2>🔑 Chave da OpenAI</h2>
+    <p>Para traduzir com GPT-4, você precisa de uma chave de API da OpenAI (diferente da assinatura do ChatGPT).</p>
+
+    <div class="setup-notice">
+      <strong>⚠️ Atenção:</strong> O ChatGPT Plus (US$20/mês) <strong>não inclui</strong> créditos de API.<br>
+      Adicione crédito em <a href="https://platform.openai.com/settings/organization/billing" target="_blank">platform.openai.com/billing</a><br>
+      Custo estimado: <strong>menos de R$0,50 por hora de reunião.</strong>
+    </div>
+
+    <div>
+      <div class="field-label">Sua chave API</div>
+      <input class="field-input" type="password" id="apiInput" placeholder="sk-..." autocomplete="off" />
+    </div>
+    <p style="font-size:11px;">Pegue sua chave em <a href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com/api-keys</a>. Ela fica salva só no seu celular.</p>
+
+    <button class="btn-big" onclick="saveKey()">Salvar e começar</button>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app">
+  <!-- HEADER -->
+  <div id="header">
+    <div class="hlogo">
+      <div class="hlogo-icon">🎙</div>
+      <div class="hlogo-text">通訳
+        <span>JP → PT em tempo real</span>
+      </div>
+    </div>
+    <div class="hright">
+      <div class="sess-pill">
+        <span id="timer">00:00</span>
+      </div>
+      <div id="sbadge" class="idle">
+        <div class="sdot"></div>
+        <span id="stxt">Parado</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TABS -->
+  <div id="tabs">
+    <button class="tab active-jp" id="tab-jp" onclick="switchTab('jp')">🇯🇵 Japonês</button>
+    <button class="tab" id="tab-pt" onclick="switchTab('pt')">🇧🇷 Tradução</button>
+    <button class="tab" id="tab-both" onclick="switchTab('both')">↔ Ambos</button>
+  </div>
+
+  <!-- TRANSCRIPT -->
+  <div id="transcript">
+    <div class="empty-state" id="empty">
+      <div class="e-icon">🎤</div>
+      <div>Pressione o microfone<br>e fale em japonês</div>
+    </div>
+    <div id="interim-card"></div>
+  </div>
+
+  <!-- LOG -->
+  <div id="logbar"><span class="tag">LOG</span><span id="logMsg">Pronto. Insira a chave e toque no microfone.</span></div>
+
+  <!-- MIC ZONE -->
+  <div id="mic-zone">
+    <!-- Settings -->
+    <div class="settings-row">
+      <div class="sel-chip">
+        <label>Pausa</label>
+        <select id="silDelay">
+          <option value="2000">2 seg</option>
+          <option value="3000" selected>3 seg</option>
+          <option value="4000">4 seg</option>
+          <option value="5000">5 seg</option>
+        </select>
+      </div>
+      <div class="sel-chip">
+        <label>Modelo</label>
+        <select id="model">
+          <option value="gpt-4o" selected>GPT-4o</option>
+          <option value="gpt-4o-mini">4o-mini ¥</option>
+          <option value="gpt-4-turbo">GPT-4 Turbo</option>
+        </select>
+      </div>
+      <div class="sel-chip">
+        <label>Tom</label>
+        <select id="style">
+          <option value="factory" selected>Fábrica</option>
+          <option value="natural">Informal</option>
+          <option value="formal">Formal</option>
+        </select>
+      </div>
+      <div class="sel-chip" style="cursor:pointer;" onclick="copyAll()">
+        <label style="cursor:pointer;">📋 Copiar</label>
+      </div>
+    </div>
+
+    <!-- Mic button row -->
+    <div class="mic-row">
+      <button id="micBtn" onclick="toggle()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+          <line x1="12" y1="19" x2="12" y2="23"/>
+          <line x1="8" y1="23" x2="16" y2="23"/>
+        </svg>
+      </button>
+
+      <div class="mic-info">
+        <div id="mic-label">Toque para iniciar</div>
+        <div id="mic-sub">Auto-reinício ativo • reuniões longas OK</div>
+      </div>
+
+      <button class="clear-btn" onclick="clearAll()" title="Limpar">🗑</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── STATE ──
+let apiKey = localStorage.getItem('oai_key') || '';
+let recog = null, active = false, isOn = false;
+let silTimer = null, restartTimer = null;
+let pending = '', restarts = 0;
+let entries = [], eid = 0;
+let sessStart = null, sessInterval = null;
+let currentTab = 'jp'; // jp | pt | both
+
+// ── INIT ──
+if (apiKey) document.getElementById('setup-wrap').classList.add('hidden');
+
+// ── API KEY ──
+function saveKey() {
+  const v = document.getElementById('apiInput').value.trim();
+  if (!v.startsWith('sk-')) { log('❌ Chave inválida. Deve começar com sk-'); return; }
+  apiKey = v;
+  localStorage.setItem('oai_key', v);
+  document.getElementById('setup-wrap').classList.add('hidden');
+  log('✅ Chave salva.');
+}
+
+// ── TIMER ──
+function startTimer() {
+  sessStart = Date.now();
+  const el = document.getElementById('timer');
+  sessInterval = setInterval(() => {
+    const s = Math.floor((Date.now()-sessStart)/1000);
+    el.textContent = `${pad(Math.floor(s/60))}:${pad(s%60)}`;
+    el.className = 'run';
+  }, 1000);
+}
+function stopTimer() { clearInterval(sessInterval); document.getElementById('timer').className = ''; }
+function pad(n) { return String(n).padStart(2,'0'); }
+
+// ── TABS ──
+function switchTab(tab) {
+  currentTab = tab;
+  document.getElementById('tab-jp').className = 'tab' + (tab==='jp' ? ' active-jp' : '');
+  document.getElementById('tab-pt').className = 'tab' + (tab==='pt' ? ' active-pt' : '');
+  document.getElementById('tab-both').className = 'tab' + (tab==='both' ? ' active-pt' : '');
+  renderEntries();
+}
+
+function renderEntries() {
+  const panel = document.getElementById('transcript');
+  // save interim
+  const interim = document.getElementById('interim-card').cloneNode(true);
+
+  panel.innerHTML = '';
+
+  if (entries.length === 0) {
+    panel.innerHTML = `<div class="empty-state" id="empty"><div class="e-icon">🎤</div><div>Pressione o microfone<br>e fale em japonês</div></div>`;
+  } else {
+    entries.forEach(e => {
+      if (currentTab === 'jp' || currentTab === 'both') {
+        const d = document.createElement('div');
+        d.className = 'entry-card jp-card';
+        d.dataset.id = e.id;
+        d.innerHTML = `<span class="entry-meta">${e.ts}</span><span class="entry-text jp">${esc(e.jp)}</span>`;
+        panel.appendChild(d);
+      }
+      if (currentTab === 'pt' || currentTab === 'both') {
+        const d = document.createElement('div');
+        d.className = 'entry-card pt-card';
+        d.dataset.id = e.id;
+        if (e.pt) {
+          d.innerHTML = `<span class="entry-meta">${e.ts}</span><span class="entry-text pt">${esc(e.pt)}</span>`;
+        } else {
+          d.innerHTML = `<span class="entry-meta">${e.ts}</span><div class="translating-card" style="border:none;padding:0;background:transparent;"><div class="dots"><span></span><span></span><span></span></div> Traduzindo...</div>`;
+          d.dataset.pending = '1';
+        }
+        panel.appendChild(d);
+      }
+    });
+  }
+
+  panel.appendChild(interim);
+  scrollBot();
+}
+
+// ── TOGGLE ──
+function toggle() {
+  if (!apiKey) {
+    log('⚠️ Insira a chave API primeiro.');
+    document.getElementById('setup-wrap').classList.remove('hidden');
+    return;
+  }
+  if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
+    log('❌ Use Google Chrome ou Edge.');
+    return;
+  }
+  active ? stop() : start();
+}
+
+function start() {
+  active = true; restarts = 0;
+  buildRecog(); safeStart();
+  startTimer();
+  setUI('listening');
+  document.getElementById('mic-label').textContent = 'Ouvindo reunião...';
+  log('🎙 Microfone ligado.');
+}
+
+function stop() {
+  active = false; isOn = false;
+  clearTimeout(silTimer); clearTimeout(restartTimer);
+  if (recog) { recog.onend = null; try { recog.stop(); } catch(e){} recog = null; }
+  stopTimer();
+  setUI('idle');
+  document.getElementById('mic-label').textContent = 'Toque para iniciar';
+  document.getElementById('mic-sub').textContent = 'Auto-reinício ativo • reuniões longas OK';
+  document.getElementById('mic-sub').className = '';
+  hideInterim();
+  log('⏹ Microfone desligado.');
+}
+
+// ── RECOGNITION ──
+function buildRecog() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  recog = new SR();
+  recog.lang = 'ja-JP';
+  recog.continuous = true;
+  recog.interimResults = true;
+  recog.maxAlternatives = 1;
+
+  recog.onstart = () => {
+    isOn = true; setUI('listening');
+    log(`🎙 Ativo${restarts>0?` • reinício #${restarts}`:''}`);
+  };
+
+  recog.onresult = (ev) => {
+    let interim='', final='';
+    for (let i=ev.resultIndex; i<ev.results.length; i++) {
+      const t = ev.results[i][0].transcript;
+      ev.results[i].isFinal ? (final+=t) : (interim+=t);
+    }
+    showInterim(interim||final);
+    if (final.trim()) { pending += final+' '; resetSilence(); }
+  };
+
+  recog.onerror = (ev) => {
+    if (ev.error==='no-speech') log('🔇 Aguardando fala...');
+    else if (ev.error!=='aborted') log(`⚠️ Microfone: ${ev.error}`);
+  };
+
+  recog.onend = () => {
+    isOn=false; hideInterim();
+    if (!active) return;
+    restarts++;
+    setUI('restarting');
+    const sub = document.getElementById('mic-sub');
+    sub.textContent = `🔄 Auto-reiniciado ${restarts}x — sempre ativo`;
+    sub.className = 'blue';
+    log(`🔄 Reiniciando... (#${restarts})`);
+    restartTimer = setTimeout(() => {
+      if (!active) return;
+      buildRecog(); safeStart();
+    }, 500);
+  };
+}
+
+function safeStart() {
+  try { recog.start(); }
+  catch(e) { setTimeout(()=>{ if(active){ buildRecog(); safeStart(); } },1200); }
+}
+
+// ── SILENCE TIMER ──
+function resetSilence() {
+  clearTimeout(silTimer);
+  const delay = parseInt(document.getElementById('silDelay').value);
+  silTimer = setTimeout(() => {
+    const txt = pending.trim();
+    if (txt.length>1) { pending=''; translate(txt); }
+  }, delay);
+}
+
+// ── INTERIM ──
+function showInterim(txt) {
+  if (!txt) return;
+  clearEmpty();
+  const el = document.getElementById('interim-card');
+  el.style.display = 'block';
+  el.textContent = txt;
+  scrollBot();
+}
+function hideInterim() {
+  const el = document.getElementById('interim-card');
+  el.style.display='none'; el.textContent='';
+}
+
+// ── TRANSLATE ──
+async function translate(jpTxt) {
+  const id = ++eid;
+  const ts = now();
+  entries.push({ id, ts, jp: jpTxt, pt: null });
+  renderEntries();
+
+  const styleMap = {
+    natural:'informal e natural, como conversa do dia a dia',
+    formal:'formal e profissional',
+    factory:'técnico de fábrica/logística. Termos como kanban, kaizen, horenso, 5S: mantenha entre parênteses'
+  };
+  const styleTxt = styleMap[document.getElementById('style').value]||styleMap.factory;
+  const model = document.getElementById('model').value;
+
+  setUI('processing');
+  log(`🔄 Traduzindo com ${model}...`);
+
+  try {
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method:'POST',
+      headers:{
+        'Content-Type':'application/json',
+        'Authorization':`Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens:800,
+        messages:[
+          { role:'system', content:`Você é intérprete japonês → PT-BR especializado em fábrica/empresa japonesa. Estilo: ${styleTxt}. Responda SOMENTE com a tradução em PT-BR, sem comentários.` },
+          { role:'user', content: jpTxt }
+        ]
+      })
+    });
+
+    if (!res.ok) {
+      const e = await res.json();
+      if (res.status===401) throw new Error('Chave inválida. Verifique em platform.openai.com/api-keys');
+      if (res.status===429) throw new Error('Limite atingido. Aguarde alguns segundos.');
+      if (res.status===402) throw new Error('Sem crédito. Adicione em platform.openai.com/billing');
+      throw new Error(e.error?.message || `HTTP ${res.status}`);
+    }
+
+    const data = await res.json();
+    const ptTxt = data.choices?.[0]?.message?.content?.trim()||'(sem resposta)';
+
+    const entry = entries.find(e=>e.id===id);
+    if (entry) entry.pt = ptTxt;
+    renderEntries();
+    setUI('listening');
+    log(`✅ ${ptTxt.substring(0,80)}${ptTxt.length>80?'...':''}`);
+
+    // auto switch to PT tab to show translation
+    if (currentTab === 'jp') {
+      switchTab('pt');
+      setTimeout(()=>switchTab('jp'), 3500); // volta pro JP depois
+    }
+
+  } catch(e) {
+    const entry = entries.find(en=>en.id===id);
+    if (entry) entry.pt = `❌ ${e.message}`;
+    renderEntries();
+    setUI(active?'listening':'idle');
+    log(`❌ ${e.message}`);
+  }
+}
+
+// ── HELPERS ──
+function clearEmpty() {
+  const e = document.getElementById('empty');
+  if (e) e.remove();
+}
+
+function scrollBot() {
+  const p = document.getElementById('transcript');
+  p.scrollTop = p.scrollHeight;
+}
+
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function now() { return new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'}); }
+
+function setUI(state) {
+  const b=document.getElementById('sbadge'), t=document.getElementById('stxt');
+  b.className = state;
+  t.textContent={idle:'Parado',listening:'Ouvindo',processing:'Traduzindo',restarting:'Reiniciando',error:'Erro'}[state]||state;
+  document.getElementById('micBtn').classList.toggle('on', state==='listening'||state==='processing');
+  if (state==='listening') document.getElementById('mic-label').textContent='Ouvindo reunião...';
+}
+
+function log(msg) { document.getElementById('logMsg').textContent=msg; }
+
+// ── COPY & CLEAR ──
+function copyAll() {
+  const lang = currentTab==='pt' ? 'pt' : 'jp';
+  const txt = entries
+    .filter(e=>lang==='pt'?e.pt&&!e.pt.startsWith('❌'):true)
+    .map(e=>`[${e.ts}] ${lang==='pt'?e.pt:e.jp}`)
+    .join('\n\n');
+  if (!txt) { log('Nada para copiar ainda.'); return; }
+  navigator.clipboard.writeText(txt).then(()=>log(`📋 Copiado!`));
+}
+
+function clearAll() {
+  if (!confirm('Limpar a transcrição desta reunião?')) return;
+  entries=[]; eid=0; pending='';
+  clearTimeout(silTimer); hideInterim();
+  renderEntries();
+  log('🗑 Limpo.');
+}
+
+// ── BROWSER CHECK ──
+if (!('webkitSpeechRecognition' in window||'SpeechRecognition' in window))
+  log('❌ Use Google Chrome ou Edge — reconhecimento de voz não disponível neste navegador.');
+</script>
+</body>
+</html>
